@@ -1,4 +1,4 @@
-﻿"""
+"""
 Health check utilities for component and system health monitoring.
 Provides Kubernetes-compatible readiness and liveness checks.
 """

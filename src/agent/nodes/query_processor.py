@@ -1,4 +1,4 @@
-﻿"""
+"""
 Search query generation node with remote configuration support.
 Extracts search terms from user input - customize this for your retrieval needs.
 """

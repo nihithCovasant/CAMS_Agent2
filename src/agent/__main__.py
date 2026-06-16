@@ -1,4 +1,4 @@
-﻿"""
+"""
 Agent server entry point.
 Run with: python -m src.agent
 """

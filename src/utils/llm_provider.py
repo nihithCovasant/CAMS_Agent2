@@ -1,4 +1,4 @@
-﻿"""
+"""
 LLM Provider Abstraction Layer
 
 Supports multiple LLM providers:

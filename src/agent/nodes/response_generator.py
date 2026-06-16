@@ -1,4 +1,4 @@
-﻿"""
+"""
 Response generation node with remote configuration support.
 Generates final responses using retrieved context - customize for your response style.
 """
