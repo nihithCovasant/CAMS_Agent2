@@ -91,21 +91,30 @@ class QueryProcessorNode:
 
         # Get the last user message
         last_message = messages[-1]
-        user_query = (
+        _raw_content = (
             last_message.content
             if hasattr(last_message, "content")
             else str(last_message)
         )
+        if isinstance(_raw_content, str):
+            user_query = _raw_content.strip()
+        elif isinstance(_raw_content, list):
+            user_query = " ".join(
+                str(b.get("text", b)) if isinstance(b, dict) else str(b)
+                for b in _raw_content
+            ).strip()
+        else:
+            user_query = str(_raw_content).strip()
 
         # Get tenant-specific config
         tenant_config = self.global_config.get(
             state.get("tenant_id", "default"), self.global_config.get("default", {})
         )
 
-        # Get prompt template
-        prompt_template = tenant_config.get("prompts", {}).get(
-            "retrieval",
-            "Extract 2-5 specific search terms from this query:\n\n{question}",
+        # Get prompt template (empty string in JSON overrides .get default — treat as missing)
+        _raw_retrieval = (tenant_config.get("prompts") or {}).get("retrieval")
+        prompt_template = _raw_retrieval or (
+            "Extract 2-5 specific search terms from this query:\n\n{question}"
         )
 
         # Format conversation history for context
@@ -117,10 +126,13 @@ class QueryProcessorNode:
             ]
         )
 
-        # Format prompt
+        # Format prompt (never send empty user text to the gateway — Vertex rejects missing contents)
         prompt = prompt_template.format(
-            question=user_query, conversation=conversation_context
-        )
+            question=user_query or "(no question text)",
+            conversation=conversation_context or "(none)",
+        ).strip()
+        if not prompt:
+            prompt = f"Extract search terms from:\n{user_query or '(no question text)'}"
 
         try:
             # Get custom headers from state for LiteLLM gateway
@@ -141,7 +153,16 @@ class QueryProcessorNode:
             _llm_start = _time.time()
             response = await llm.ainvoke([HumanMessage(content=prompt)])
             _llm_duration = _time.time() - _llm_start
-            search_query = response.content.strip()
+            _rc = getattr(response, "content", response)
+            if isinstance(_rc, str):
+                search_query = _rc.strip()
+            elif isinstance(_rc, list):
+                search_query = "".join(
+                    str(b.get("text", b)) if isinstance(b, dict) else str(b)
+                    for b in _rc
+                ).strip()
+            else:
+                search_query = str(_rc).strip()
 
             # FEATURE:prometheus
             if _METRICS_AVAILABLE:

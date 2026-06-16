@@ -89,19 +89,32 @@ pip install -r requirements.txt
 python -m src.agent
 
 # Expected output:
-# ✓ Agent server running on http://0.0.0.0:9999
+# ✓ Agent server listening on 0.0.0.0:8007 — open http://127.0.0.1:8007 in your browser (0.0.0.0 is not a valid browser URL)
 ```
 
 ### Step 4: Test It Works
 
 ```bash
 # In another terminal
-curl http://localhost:9999/health
+curl http://localhost:8007/health
 
 # Should return: {"status": "healthy"}
 ```
 
 **✅ Your agent is running!** Now let's customize it.
+
+---
+
+## Live Weather Agent (this repo)
+
+This template is configured as a **live weather** agent for CAMS:
+
+- **LLM:** `llm_provider` **google** and model **`gemini/gemini-2.5-pro`**, routed through **LiteLLM** when `agent_config.json` has `secrets.litellm.enabled` and `base_url` (see `src/config/agent_config.json`). The OpenAI-compatible client expects a **`/v1`** base path; **`/v2` often returns 400/BadRequest** — the app normalizes `/v2` → `/v1` and appends `/v1` if missing. If you still see Vertex/LiteLLM errors, confirm the model id with your platform team or try `gemini/gemini-1.5-flash` in `llm_config.model`.
+- **Auth to LiteLLM:** Set **`GOOGLE_API_KEY`** in `.env` to your LiteLLM virtual key, **or** set **`secrets.litellm.api_key`** in the mounted config (non-empty). The app merges config `api_key` with env keys inside `src/utils/llm_provider.py`.
+- **Weather data:** The `live_weather` tool uses **OpenWeatherMap** when **`OPENWEATHERMAP_API_KEY`** is set (env or `agent_config.json` → `secrets.openweathermap.api_key`). With no key, it falls back to **wttr.in** (no signup) so local runs still return real conditions. Demo tools live in `src/tools/_simple_test_tool.py` (underscore prefix) and are **not** auto-loaded.
+- **Local venv:** `python -m venv .venv` then `.\.venv\Scripts\pip install -r requirements.txt` (PowerShell: `.\.venv\Scripts\Activate.ps1`). From the repo root run `python -m src.agent`.
+- **No PostgreSQL / RBAC DB:** By default **`USE_AUTH_DATABASE` is false** (no DB, browser `/agent/run` works without JWT). Set **`USE_AUTH_DATABASE=true`** in production with `CAMS_DATABASE_URL` and real JWTs. **`ClaimsMiddleware`** adds a default `tenant_uuid` when auth DB is off and no Bearer token is sent.
+- **Private PyPI packages:** `requirements.txt` uses editable stubs under `vendor/cams_otel_stub` and `vendor/platform_sdk_stub` so installs work on a clean machine. For production CAMS, replace those lines with the real `cams-otel-lib` and `platform-sdk-common` wheels from your registry.
 
 ---
 
@@ -239,7 +252,7 @@ docker-compose up -d
 docker-compose logs -f agent
 
 # Test health
-curl http://localhost:9999/health
+curl http://localhost:8007/health
 ```
 
 ### Stop Services
@@ -272,12 +285,12 @@ docker build -t registry.example.com/my-company/my-agent:v1.0 -f docker/Dockerfi
 
 ```bash
 # Run your image (LLM API key required; all other secrets come from agent_config.json)
-docker run -p 9999:9999 \
+docker run -p 8007:8007 \
   -e OPENAI_API_KEY=sk-xxx \
   my-agent:v1.0
 
 # Test it
-curl http://localhost:9999/health
+curl http://localhost:8007/health
 ```
 
 ### Step 3: Push to Registry

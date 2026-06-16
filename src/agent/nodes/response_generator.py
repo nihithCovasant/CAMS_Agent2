@@ -22,6 +22,40 @@ except ImportError:
     _METRICS_AVAILABLE = False
 
 
+import re
+
+from src.config.settings import settings
+
+
+def _flatten_ai_message_content(content: Any) -> str:
+    """Normalize LangChain AIMessage content (str or multimodal blocks) to a single string."""
+    if content is None:
+        return ""
+    if isinstance(content, str):
+        return content.strip()
+    if isinstance(content, list):
+        parts: list[str] = []
+        for block in content:
+            if isinstance(block, dict):
+                if block.get("type") == "text" and "text" in block:
+                    parts.append(str(block["text"]))
+                else:
+                    parts.append(str(block.get("text", block)))
+            else:
+                parts.append(str(block))
+        return "".join(parts).strip()
+    return str(content).strip()
+
+
+def _sanitize_llm_error_text(text: str, limit: int = 1200) -> str:
+    """Strip likely secrets from error strings shown to users."""
+    s = str(text)[:limit]
+    s = re.sub(r"sk-[A-Za-z0-9_-]{8,}", "sk-***", s)
+    s = re.sub(r"\bAIza[0-9A-Za-z_-]{20,}\b", "AIza***", s)
+    s = re.sub(r"(?i)appid=([A-Za-z0-9]{15,})", "appid=***", s)
+    return s
+
+
 class ResponseGeneratorNode:
     """
     Node that generates final responses using LLM and retrieved context.
@@ -93,11 +127,20 @@ class ResponseGeneratorNode:
             return {"final_response": "I don't see any question to answer."}
 
         last_message = messages[-1]
-        user_question = (
+        _uq_raw = (
             last_message.content
             if hasattr(last_message, "content")
             else str(last_message)
         )
+        if isinstance(_uq_raw, str):
+            user_question = _uq_raw.strip()
+        elif isinstance(_uq_raw, list):
+            user_question = " ".join(
+                str(b.get("text", b)) if isinstance(b, dict) else str(b)
+                for b in _uq_raw
+            ).strip()
+        else:
+            user_question = str(_uq_raw).strip()
 
         # Get tenant-specific config
         tenant_config = self.global_config.get(
@@ -145,10 +188,11 @@ class ResponseGeneratorNode:
         # Add domain context to retrieved context
         full_context = f"{retrieved_context}{domain_context}".strip()
 
-        # Get prompt template
-        prompt_template = tenant_config.get("prompts", {}).get(
-            "response",
-            "Answer the user's question using the provided context.\n\nContext: {context}\n\nQuestion: {question}\n\nAnswer:",
+        # Empty string in JSON overrides .get default — treat as missing
+        _raw_response = (tenant_config.get("prompts") or {}).get("response")
+        prompt_template = _raw_response or (
+            "Answer the user's question using the provided context.\n\n"
+            "Context: {context}\n\nQuestion: {question}\n\nAnswer:"
         )
 
         # Format conversation history
@@ -158,8 +202,13 @@ class ResponseGeneratorNode:
         prompt = prompt_template.format(
             context=full_context or "No specific context was retrieved.",
             conversation=conversation_history,
-            question=user_question,
-        )
+            question=user_question or "(no question text)",
+        ).strip()
+        if not prompt:
+            prompt = (
+                f"Context:\n{full_context or 'No specific context was retrieved.'}\n\n"
+                f"Question: {user_question or '(no question text)'}\n\nAnswer:"
+            )
 
         try:
             # Get custom headers from state for LiteLLM gateway
@@ -180,7 +229,7 @@ class ResponseGeneratorNode:
             _llm_start = _time.time()
             response = await llm.ainvoke([HumanMessage(content=prompt)])
             _llm_duration = _time.time() - _llm_start
-            final_response = response.content.strip()
+            final_response = _flatten_ai_message_content(getattr(response, "content", response))
 
             # FEATURE:prometheus
             if _METRICS_AVAILABLE:
@@ -208,9 +257,16 @@ class ResponseGeneratorNode:
             }
 
         except Exception as e:
-            logger.error(f"Error generating response: {e}")
+            logger.error(f"Error generating response: {e}", exc_info=True)
+            detail = _sanitize_llm_error_text(f"{type(e).__name__}: {e}")
+            msg = "I apologize, but I encountered an error generating a response."
+            if settings.expose_llm_errors:
+                msg = f"{msg} [{detail}]"
+            else:
+                # Still include exception class so logs are not the only signal
+                msg = f"{msg} ({type(e).__name__})"
             return {
-                "final_response": "I apologize, but I encountered an error generating a response.",
+                "final_response": msg,
                 "messages": messages,
             }
 

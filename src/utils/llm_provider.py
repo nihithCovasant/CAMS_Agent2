@@ -117,6 +117,31 @@ def get_llm_model(
 
 
 @otel_trace
+def _litellm_api_key_from_config() -> Optional[str]:
+    """Optional gateway key from agent_config.json secrets.litellm.api_key."""
+    k = _get_litellm_config().get("api_key")
+    return k if k else None
+
+
+@otel_trace
+def _normalize_litellm_openai_base_url(url: str) -> str:
+    """
+    LangChain ChatOpenAI targets OpenAI-compatible /v1/chat/completions.
+
+    LiteLLM proxies almost always use a /v1 base path. A /v2 suffix (or no version)
+    commonly produces 400/BadRequest from the gateway.
+    """
+    u = (url or "").strip().rstrip("/")
+    if not u:
+        return u
+    if u.endswith("/v2"):
+        return u[:-3] + "/v1"
+    if u.endswith("/v1"):
+        return u
+    return f"{u}/v1"
+
+
+@otel_trace
 def _create_openai_llm(
     model_name: str, temperature: float, streaming: bool, custom_headers: Optional[dict] = None, max_tokens: Optional[int] = None, **kwargs
 ) -> ChatOpenAI:
@@ -125,7 +150,7 @@ def _create_openai_llm(
     litellm_enabled = litellm_config.get("enabled", False)
     litellm_base_url = litellm_config.get("base_url", "")
 
-    api_key = settings.openai_api_key
+    api_key = settings.openai_api_key or _litellm_api_key_from_config()
     if not api_key and not (litellm_enabled and litellm_base_url):
         raise ValueError(
             "OPENAI_API_KEY environment variable is not set. "
@@ -133,6 +158,7 @@ def _create_openai_llm(
         )
 
     if litellm_enabled and litellm_base_url:
+        litellm_base_url = _normalize_litellm_openai_base_url(litellm_base_url)
         logger.debug(f"Creating OpenAI LLM via LiteLLM gateway: {model_name}")
         llm_kwargs = {
             "api_key": SecretStr(api_key or "litellm-gateway"),
@@ -169,7 +195,7 @@ def _create_anthropic_llm(
     litellm_enabled = litellm_config.get("enabled", False)
     litellm_base_url = litellm_config.get("base_url", "")
 
-    api_key = settings.anthropic_api_key
+    api_key = settings.anthropic_api_key or _litellm_api_key_from_config()
     if not api_key and not (litellm_enabled and litellm_base_url):
         raise ValueError(
             "ANTHROPIC_API_KEY environment variable is not set. "
@@ -177,6 +203,7 @@ def _create_anthropic_llm(
         )
 
     if litellm_enabled and litellm_base_url:
+        litellm_base_url = _normalize_litellm_openai_base_url(litellm_base_url)
         logger.debug(f"Creating Anthropic LLM via LiteLLM gateway: {model_name}")
         llm_kwargs = {
             "api_key": SecretStr(api_key or "litellm-gateway"),
@@ -213,7 +240,7 @@ def _create_google_llm(
     litellm_enabled = litellm_config.get("enabled", False)
     litellm_base_url = litellm_config.get("base_url", "")
 
-    api_key = settings.google_api_key
+    api_key = settings.google_api_key or _litellm_api_key_from_config()
     if not api_key and not (litellm_enabled and litellm_base_url):
         raise ValueError(
             "GOOGLE_API_KEY environment variable is not set. "
@@ -221,6 +248,11 @@ def _create_google_llm(
         )
 
     if litellm_enabled and litellm_base_url:
+        litellm_base_url = _normalize_litellm_openai_base_url(litellm_base_url)
+        # OpenAI-compat Gemini on LiteLLM often rejects max_tokens; omit unless None-safe.
+        if max_tokens is not None and model_name and "gemini" in model_name.lower():
+            logger.debug("Omitting max_tokens for Gemini via LiteLLM gateway (compat)")
+            max_tokens = None
         logger.debug(f"Creating Google LLM via LiteLLM gateway: {model_name}")
         llm_kwargs = {
             "api_key": SecretStr(api_key or "litellm-gateway"),

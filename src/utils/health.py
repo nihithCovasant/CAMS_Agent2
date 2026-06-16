@@ -94,6 +94,21 @@ class HealthChecker:
             if settings.google_api_key:
                 available_providers.append("google")
 
+            # LiteLLM gateway key only in agent_config (no GOOGLE_API_KEY env) — treat as Google-compatible proxy
+            if not settings.google_api_key:
+                try:
+                    from src.config.agent_config import load_agent_config, get_secrets
+
+                    litellm = get_secrets("default", load_agent_config()).get("litellm", {})
+                    if (
+                        litellm.get("enabled")
+                        and litellm.get("base_url")
+                        and litellm.get("api_key")
+                    ):
+                        available_providers.append("google")
+                except Exception as e:
+                    logger.debug(f"LiteLLM gateway health probe skipped: {e}")
+
             if not available_providers:
                 return ComponentHealth(
                     name="llm",

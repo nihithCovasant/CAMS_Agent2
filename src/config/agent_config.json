@@ -4,11 +4,11 @@
   "app_id": "",
   "url": "",
   "agent_definition": {
-    "agent_id": "cams-agent2",
-    "name": "CAMS_Agent2",
+    "agent_id": "cams-live-weather",
+    "name": "Live Weather Agent",
     "agent_type": "PRO_CODE",
     "version": "1.0.0",
-    "description": "Agent2",
+    "description": "Answers questions about current weather using OpenWeatherMap and LiteLLM-routed Gemini.",
     "capabilities": {
       "streaming": true,
       "push_notifications": false,
@@ -25,7 +25,27 @@
     "defaultOutputModes": [
       "text"
     ],
-    "skills": [],
+    "skills": [
+      {
+        "id": "live_weather",
+        "name": "Live weather lookup",
+        "description": "Returns current conditions for a city or place (OpenWeatherMap if API key set, else wttr.in).",
+        "tags": [
+          "weather",
+          "openweathermap"
+        ],
+        "examples": [
+          "What is the weather in London?",
+          "Current weather for Austin, TX"
+        ],
+        "inputModes": [
+          "text/plain"
+        ],
+        "outputModes": [
+          "text/plain"
+        ]
+      }
+    ],
     "root_agent": true,
     "url": "",
     "securitySchemes": {
@@ -37,16 +57,16 @@
     "sub_agents": []
   },
   "agent_config": {
-    "agent_id": "cams-agent2",
-    "agent_name": "CAMS_Agent2",
-    "app_name_adk": "cams-agent2",
-    "instructions": "You are a knowledgeable AI assistant with access to various tools and knowledge sources.\n\nYour role is to:\n- Provide accurate, well-researched answers using retrieved information\n- Cite sources when relevant information is found\n- Clearly state when information is not available\n- Ask clarifying questions when queries are ambiguous\n- Maintain accuracy over completeness\n\nAlways prioritize factual accuracy and cite your sources when possible.",
+    "agent_id": "cams-live-weather",
+    "agent_name": "Live Weather Agent",
+    "app_name_adk": "cams-live-weather",
+    "instructions": "You are a weather assistant. Tool output is live conditions (OpenWeatherMap when configured, otherwise wttr.in). Answer in plain language using the numbers and description from the tool; include °C when given. If the tool says a place was not found, suggest a clearer city name or country code.",
     "llm_config": {
-      "model": "gpt-4o",
+      "model": "gemini/gemini-2.5-pro",
       "temperature": 0.3,
-      "max_tokens": "4096"
+      "max_tokens": 4096
     },
-    "llm_provider": "openai",
+    "llm_provider": "google",
     "max_steps": 10,
     "max_iterations": 5,
     "datastores": [],
@@ -54,24 +74,25 @@
     "output_key": "final_response",
     "subagent_configs": [],
     "domain_knowledge": {
-      "description": "Static knowledge base for the agent (customizable per use case)",
+      "description": "Weather assistant — data comes from the live_weather tool.",
       "categories": [],
       "rules": [],
       "examples": []
     },
     "prompts": {
-      "system": "You are a knowledgeable AI assistant.",
-      "retrieval": "",
-      "response": ""
+      "system": "You are a helpful weather assistant.",
+      "retrieval": "Extract 2-5 concise search keywords for weather lookup (city, region, country if helpful). Reply with keywords only, no sentences.\n\nUser question: {question}\n\nRecent conversation:\n{conversation}",
+      "response": "Answer the user's question using the provided context (including any tool output). Be concise.\n\nContext:\n{context}\n\nRecent conversation:\n{conversation}\n\nQuestion: {question}\n\nAnswer:"
     },
     "secrets": {
       "litellm": {
         "enabled": true,
-        "base_url": ""
+        "base_url": "https://cams-litellm.dev.cams.covasant.io/v1"
       },
       "pinecone": {
         "environment": ""
-      }
+      },
+      "openweathermap": {}
     }
   },
   "dependantAgents": []

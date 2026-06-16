@@ -53,7 +53,7 @@ show_config() {
     echo "---------------------"
     echo "Agent Name: ${AGENT_NAME:-agent}"
     echo "Host: ${HOST:-0.0.0.0}"
-    echo "Port: ${PORT:-9999}"
+    echo "Port: ${PORT:-8007}"
     echo "Log Level: ${LOG_LEVEL:-INFO}"
     echo "Streaming: ${STREAMING_ENABLED:-true}"
     echo "Multi-Tenant: ${MULTI_TENANT_ENABLED:-true}"

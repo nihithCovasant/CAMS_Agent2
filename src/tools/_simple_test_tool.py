@@ -1,6 +1,6 @@
 """
 Simple demo tools using LangChain @tool decorator.
-Auto-discovered by the tool registry.
+File is prefixed with _ so it is NOT auto-discovered (weather agent uses live_weather only).
 """
 
 from langchain_core.tools import tool

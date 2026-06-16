@@ -48,10 +48,10 @@ RUN mkdir -p /app/config /app/secrets
 
 # Environment variables with defaults (can be overridden)
 ENV HOST=0.0.0.0
-ENV PORT=8005
+ENV PORT=8007
 ENV LOG_LEVEL=INFO
 
-EXPOSE 8005
+EXPOSE 8007
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:${PORT}/health/live')" || exit 1

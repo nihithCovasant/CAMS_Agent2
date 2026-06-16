@@ -9,13 +9,13 @@ services:
       dockerfile: docker/Dockerfile
     container_name: langgraph-agent
     ports:
-      - "9999:9999"
+      - "8007:8007"
     environment:
       # Agent Configuration
       AGENT_NAME: ${AGENT_NAME:-My Custom Agent}
       AGENT_DESCRIPTION: ${AGENT_DESCRIPTION:-A customizable AI agent}
       HOST: 0.0.0.0
-      PORT: 9999
+      PORT: 8007
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       STREAMING_ENABLED: ${STREAMING_ENABLED:-true}
 
@@ -30,7 +30,7 @@ services:
 
 
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:9999/health/live')"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8007/health/live')"]
       interval: 30s
       timeout: 10s
       retries: 3

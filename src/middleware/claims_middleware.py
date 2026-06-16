@@ -32,8 +32,17 @@ from cams_otel_lib import (
 from src.config.settings import settings
 from src.auth_config.platform_auth import auth_config
 
-# Paths that skip JWT verification (health probes, API docs)
-_SKIP_PATHS = {"/health", "/health/live", "/health/ready", "/docs", "/openapi.json", "/redoc"}
+# Paths that skip JWT verification (health probes, API docs, public landing)
+_SKIP_PATHS = {
+    "/",
+    "/api",
+    "/health",
+    "/health/live",
+    "/health/ready",
+    "/docs",
+    "/openapi.json",
+    "/redoc",
+}
 
 
 def _read_agent_instance_id() -> str:
@@ -86,6 +95,16 @@ class ClaimsMiddleware(BaseHTTPMiddleware):
                 )
             except Exception as e:
                 logger.warning(f"JWT verification failed: {e}")
+
+        # Local dev without CAMS PostgreSQL: allow requests without a valid JWT
+        if not settings.use_auth_database and not claims.get("tenant_uuid"):
+            claims = {
+                "tenant_uuid": "local-dev-tenant",
+                "user_uuid": "local-dev-user",
+                "scope": "local",
+                "app_name": "local",
+            }
+            logger.debug("USE_AUTH_DATABASE=false: using default local claims (no JWT required)")
 
         # Set claims on request.state — rbac_dependency reads this
         request.state.claims = claims

@@ -4,6 +4,7 @@ Run with: python -m src.agent
 """
 
 import asyncio
+import html
 import json
 import os
 import sys
@@ -12,6 +13,7 @@ import uvicorn
 from contextlib import asynccontextmanager
 from fastapi import Depends, Request, Body, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse, JSONResponse
 from a2a.server.request_handlers import DefaultRequestHandler
 from a2a.server.tasks import InMemoryTaskStore
 from a2a.server.apps import A2AFastAPIApplication
@@ -165,20 +167,118 @@ async def main():
     # Build the FastAPI app
     app = a2a_app.build()
 
+    @app.get("/", response_class=HTMLResponse, tags=["app"])
+    async def root_landing():
+        """
+        Browser-friendly home page. A2A routes often use POST; GET / avoids 405 for visitors.
+        """
+        port = settings.port
+        name = html.escape(agent_card.name or settings.agent_name)
+        desc = html.escape(agent_card.description or settings.agent_description)
+        return HTMLResponse(
+            content=f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>{name}</title>
+  <style>
+    body {{ font-family: system-ui, sans-serif; max-width: 52rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; color: #1a1a1a; }}
+    code {{ background: #f4f4f5; padding: 0.15rem 0.4rem; border-radius: 4px; }}
+    a {{ color: #2563eb; }}
+    .tip {{ background: #eff6ff; border-left: 4px solid #2563eb; padding: 0.75rem 1rem; margin: 1rem 0; }}
+    ul {{ padding-left: 1.2rem; }}
+    textarea {{ width: 100%; min-height: 4rem; font: inherit; padding: 0.5rem; box-sizing: border-box; }}
+    button {{ margin-top: 0.5rem; padding: 0.5rem 1rem; font: inherit; cursor: pointer; }}
+    pre {{ background: #18181b; color: #fafafa; padding: 1rem; overflow: auto; border-radius: 8px; font-size: 0.85rem; }}
+  </style>
+</head>
+<body>
+  <h1>{name}</h1>
+  <p>{desc}</p>
+  <div class="tip">
+    <strong>Open this app in your browser using</strong>
+    <code>http://127.0.0.1:{port}</code> or <code>http://localhost:{port}</code>
+    — not <code>http://0.0.0.0:{port}</code> (that address is invalid in browsers).
+  </div>
+  <h2>Quick links</h2>
+  <ul>
+    <li><a href="/health">GET /health</a> — full status</li>
+    <li><a href="/health/live">GET /health/live</a> — liveness</li>
+    <li><a href="/api">GET /api</a> — JSON service info</li>
+    <li><a href="/.well-known/agent-card.json">GET /.well-known/agent-card.json</a> — A2A agent card (if mounted)</li>
+  </ul>
+  <h2>Try the agent (POST /agent/run)</h2>
+  <p>Send JSON: <code>{{"query": "What is the weather in London?"}}</code></p>
+  <textarea id="q" placeholder='{{"query": "What is the weather in London?"}}'>{{"query": "What is the weather in London?"}}</textarea>
+  <div><button type="button" id="go">Run</button></div>
+  <pre id="out">Response will appear here.</pre>
+  <script>
+    document.getElementById("go").onclick = async () => {{
+      const el = document.getElementById("out");
+      el.textContent = "Loading…";
+      try {{
+        const body = JSON.parse(document.getElementById("q").value);
+        const r = await fetch("/agent/run", {{
+          method: "POST",
+          headers: {{ "Content-Type": "application/json" }},
+          body: JSON.stringify(body)
+        }});
+        const t = await r.text();
+        el.textContent = t;
+      }} catch (e) {{
+        el.textContent = "Error: " + e;
+      }}
+    }};
+  </script>
+</body>
+</html>"""
+        )
+
+    @app.get("/api", tags=["app"])
+    async def api_info():
+        """JSON overview for tools and scripts."""
+        return JSONResponse(
+            {
+                "service": settings.agent_name,
+                "description": settings.agent_description,
+                "listen_host": settings.host,
+                "port": settings.port,
+                "browser_base_url": f"http://127.0.0.1:{settings.port}",
+                "endpoints": {
+                    "GET /": "HTML landing page",
+                    "GET /api": "This JSON",
+                    "GET /health": "Health check",
+                    "POST /agent/run": "Direct agent invocation (JSON body with query)",
+                },
+                "note": "Use 127.0.0.1 or localhost in the browser, not 0.0.0.0.",
+            }
+        )
+
     # Instrument incoming FastAPI requests
     FastAPIInstrumentor().instrument_app(app)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
-        try:
-            await auth_db.initialize()
-            logger.info("Auth database initialized")
-        except Exception as e:
-            logger.error(f"Auth database initialization failed: {e}")
-            raise
+        if settings.use_auth_database:
+            try:
+                await auth_db.initialize()
+                logger.info("Auth database initialized")
+            except Exception as e:
+                logger.error(f"Auth database initialization failed: {e}")
+                raise
+        else:
+            logger.info(
+                "Auth database disabled (USE_AUTH_DATABASE=false); "
+                "skipping PostgreSQL RBAC initialization"
+            )
         yield
 
     app.router.lifespan_context = lifespan
+
+    _agent_run_dependencies = (
+        [Depends(rbac_dependency)] if settings.use_auth_database else []
+    )
 
     app.add_middleware(
         CORSMiddleware,
@@ -268,7 +368,7 @@ async def main():
 
 
     # Add unified agent endpoint - same payload as normal agents
-    @app.post("/agent/run", dependencies=[Depends(rbac_dependency)])
+    @app.post("/agent/run", dependencies=_agent_run_dependencies)
     async def agent_run_endpoint(http_request: Request, body: dict = Body(...)):
         """
         Direct agent execution endpoint.
@@ -298,10 +398,16 @@ async def main():
             if not query:
                 return {"error": "Query is required"}
 
-            # Tenant UUID comes exclusively from JWT claims set by ClaimsMiddleware
-            tenant_id = http_request.state.claims.get("tenant_uuid")
+            # Tenant UUID from JWT (CAMS) or local-dev default when auth DB is disabled
+            claims = getattr(http_request.state, "claims", None) or {}
+            tenant_id = claims.get("tenant_uuid")
+            if not tenant_id and not settings.use_auth_database:
+                tenant_id = "local-dev-tenant"
             if not tenant_id:
-                return {"error": "tenant_uuid not found in token claims"}
+                return {
+                    "error": "tenant_uuid not found in token claims. "
+                    "For local use set USE_AUTH_DATABASE=false, or send Authorization: Bearer <JWT> with tenant_uuid."
+                }
             thread_id = body.get("conversation_id") or f"thread_{uuid.uuid4().hex[:16]}"
 
             logger.info(f"Agent request received: query_length={len(query)}, conversation_id={thread_id}")
@@ -352,7 +458,7 @@ async def main():
 
     server = uvicorn.Server(config)
 
-    logger.info(f"Agent ready at http://{settings.host}:{settings.port}")
+    logger.info(f"Agent ready — listen: http://{settings.host}:{settings.port}  |  browser: http://127.0.0.1:{settings.port}")
 
     try:
         await server.serve()
