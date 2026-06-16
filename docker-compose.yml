@@ -19,10 +19,14 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       STREAMING_ENABLED: ${STREAMING_ENABLED:-true}
 
-      # LLM API Keys
-      OPENAI_API_KEY: ${OPENAI_API_KEY}
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
-      GOOGLE_API_KEY: ${GOOGLE_API_KEY}
+      # LLM / gateway keys (set what your deployment uses)
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
+      OPENWEATHERMAP_API_KEY: ${OPENWEATHERMAP_API_KEY:-}
+      USE_AUTH_DATABASE: ${USE_AUTH_DATABASE:-false}
+      # Optional: mount agent_config at /app/config/agent_config.json or set CONFIG_JSON
+      APP_CONFIG_PATH: ${APP_CONFIG_PATH:-}
 
 
 

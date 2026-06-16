@@ -56,7 +56,7 @@ show_config() {
     echo "Port: ${PORT:-8007}"
     echo "Log Level: ${LOG_LEVEL:-INFO}"
     echo "Streaming: ${STREAMING_ENABLED:-true}"
-    echo "Multi-Tenant: ${MULTI_TENANT_ENABLED:-true}"
+    echo "Multi-Tenant: ${MULTI_TENANT_ENABLED:-false}"
     echo "Langfuse: ${LANGFUSE_ENABLED:-false}"
     echo "LiteLLM Gateway: ${USE_LITELLM_GATEWAY:-false}"
     

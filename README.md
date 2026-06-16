@@ -269,10 +269,12 @@ docker-compose down -v
 
 ## 🐳 Build Docker Image
 
+**DevOps / CI:** see **[`docker/README.md`](docker/README.md)** for build arguments, config mounts, health URLs, and optional private-index builds.
+
 ### Step 1: Build the Image
 
 ```bash
-# Build with version tag
+# Build with version tag (from repo root)
 docker build -t my-agent:v1.0 -f docker/Dockerfile .
 
 # Or with registry URL
